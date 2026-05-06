@@ -3,15 +3,26 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useAppStore } from '../store/AppStore';
 
-const MemberGallery = ({ memberId, onBack, currentProfile, onEdit }) => {
+const MemberGallery = ({ memberId, onBack, currentProfile, onEdit, filterDate }) => {
     const { actions, currentMemberId } = useAppStore();
     const member = currentProfile.members.find(m => m.id === memberId);
     const [zoomedReceipt, setZoomedReceipt] = useState(null);
 
+    const dateLabel = filterDate
+        ? new Date(filterDate.year, filterDate.month - 1).toLocaleString('default', { month: 'long', year: 'numeric' })
+        : '';
+
     // Filter receipts paid by this member
-    const memberReceipts = currentProfile.receipts.filter(r =>
-        (r.payer_id === memberId || r.payer === memberId)
-    ).reverse();
+    const memberReceipts = currentProfile.receipts.filter(r => {
+        const isPayer = (r.payer_id === memberId || r.payer === memberId);
+        if (!isPayer) return false;
+
+        if (filterDate && filterDate.month) {
+            const d = new Date(r.date);
+            return d.getMonth() + 1 === filterDate.month && d.getFullYear() === filterDate.year;
+        }
+        return true;
+    }).sort((a, b) => new Date(b.date) - new Date(a.date));
 
     const totalSpent = memberReceipts.reduce((sum, r) => sum + parseFloat(r.total), 0);
 
@@ -31,7 +42,7 @@ const MemberGallery = ({ memberId, onBack, currentProfile, onEdit }) => {
                 </button>
                 <div className="text-right">
                     <h2 className="text-2xl font-bold text-gradient">{member?.name}</h2>
-                    <p className="text-muted text-sm uppercase tracking-wider font-semibold">Total Spent</p>
+                    <p className="text-muted text-sm uppercase tracking-wider font-semibold">Total Spent {dateLabel ? `• ${dateLabel}` : ''}</p>
                 </div>
             </div>
 
@@ -113,7 +124,7 @@ const MemberGallery = ({ memberId, onBack, currentProfile, onEdit }) => {
                                         <h3 className="font-bold text-lg mb-1 truncate text-text" title={receipt.description}>{receipt.description || 'Expense'}</h3>
                                         <div className="flex items-center gap-2 text-xs text-muted mb-3">
                                             <Clock size={12} />
-                                            <span>{new Date(receipt.created_at).toLocaleDateString()}</span>
+                                            <span>{new Date(receipt.date).toLocaleDateString()}</span>
                                             <span>•</span>
                                             <span>{new Date(receipt.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>
                                         </div>

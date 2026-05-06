@@ -7,12 +7,12 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': {
-        target: 'http://87.106.96.173',
+        target: 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
       },
       '/media': {
-        target: 'http://87.106.96.173',
+        target: 'http://localhost:8000',
         changeOrigin: true,
         secure: false,
       },

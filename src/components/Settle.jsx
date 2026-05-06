@@ -1,15 +1,20 @@
 import { ArrowRight, Check, CheckCircle2, X } from 'lucide-react';
 import { useAppStore } from '../store/AppStore';
 
-const Settle = ({ onBack, settlements }) => {
+const Settle = ({ onBack, settlements, filterDate }) => {
     const { state, currentProfile, actions } = useAppStore();
 
     const transactions = settlements || [];
 
+    const dateLabel = filterDate
+        ? new Date(filterDate.year, filterDate.month - 1).toLocaleString('default', { month: 'long', year: 'numeric' })
+        : '';
+
     const handleSettleTransaction = (fromId, toId, amount) => {
         // Create a receipt where 'from' pays 'to' the amount
         // This effectively cancels out the debt
-        actions.addReceipt(amount, fromId, [toId], null, 'Settlement');
+        const today = new Date().toISOString().split('T')[0];
+        actions.addReceipt(amount, fromId, [toId], null, 'Settlement', today);
     };
 
     const getMemberName = (id) => currentProfile.members.find(m => m.id === id)?.name || 'Unknown';
@@ -17,7 +22,10 @@ const Settle = ({ onBack, settlements }) => {
     return (
         <div className="flex flex-col h-full animate-fade-in pb-4">
             <div className="flex items-center justify-between mb-6">
-                <h2 className="font-bold text-2xl text-gradient">Settle Up</h2>
+                <div className="flex flex-col">
+                    <h2 className="font-bold text-2xl text-gradient">Settle Up</h2>
+                    {dateLabel && <span className="text-xs text-muted font-medium uppercase tracking-widest">{dateLabel}</span>}
+                </div>
                 <button onClick={onBack} className="p-2 hover:bg-surface-hover rounded-full transition-colors text-muted"><X /></button>
             </div>
 

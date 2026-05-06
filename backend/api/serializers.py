@@ -19,7 +19,7 @@ class ReceiptSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Receipt
-        fields = ['id', 'group', 'payer', 'payer_id', 'total', 'image', 'created_at', 'splits', 'split_data']
+        fields = ['id', 'group', 'payer', 'payer_id', 'total', 'description', 'image', 'date', 'created_at', 'splits', 'split_data']
         read_only_fields = ['payer']
 
     def create(self, validated_data):
@@ -37,4 +37,4 @@ class GroupSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Group
-        fields = ['id', 'public_id', 'name', 'pin', 'created_at', 'members', 'receipts']
+        fields = ['id', 'public_id', 'name', 'postcode', 'pin', 'created_at', 'members', 'receipts']

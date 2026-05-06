@@ -1,10 +1,12 @@
 from django.db import models
+import django.utils.timezone
 import uuid
 
 class Group(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     public_id = models.CharField(max_length=100, unique=True, blank=True) # Editable ID, defaults to UUID
     name = models.CharField(max_length=100)
+    postcode = models.CharField(max_length=20, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     pin = models.CharField(max_length=4, default='0000')
 
@@ -32,7 +34,9 @@ class Receipt(models.Model):
     group = models.ForeignKey(Group, related_name='receipts', on_delete=models.CASCADE)
     payer = models.ForeignKey(Member, related_name='paid_receipts', on_delete=models.CASCADE)
     total = models.DecimalField(max_digits=10, decimal_places=2)
+    description = models.CharField(max_length=255, blank=True, default='')
     image = models.ImageField(upload_to='receipts/', null=True, blank=True)
+    date = models.DateField(default=django.utils.timezone.now)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

@@ -8,6 +8,7 @@ const AddReceipt = ({ onBack, initialData = null }) => {
     const [step, setStep] = useState(1); // 1: Image/Total, 2: Payer/Split
     const [total, setTotal] = useState(initialData?.total || '');
     const [description, setDescription] = useState(initialData?.description || '');
+    const [date, setDate] = useState(initialData?.date || new Date().toISOString().split('T')[0]);
     const [image, setImage] = useState(initialData?.image || null); // URL for preview
     const [imageFile, setImageFile] = useState(null); // File object for upload
     const [payerId, setPayerId] = useState(initialData?.payer_id || initialData?.payer || currentMemberId || currentProfile.members[0]?.id);
@@ -139,9 +140,9 @@ const AddReceipt = ({ onBack, initialData = null }) => {
         if (selectedMembers.length === 0) return;
 
         if (initialData) {
-            actions.updateReceipt(initialData.id, parseFloat(total), payerId, selectedMembers, imageFile, description);
+            actions.updateReceipt(initialData.id, parseFloat(total), payerId, selectedMembers, imageFile, description, date);
         } else {
-            actions.addReceipt(parseFloat(total), payerId, selectedMembers, imageFile, description);
+            actions.addReceipt(parseFloat(total), payerId, selectedMembers, imageFile, description, date);
         }
         onBack();
     };
@@ -265,6 +266,17 @@ const AddReceipt = ({ onBack, initialData = null }) => {
                             className="input-field bg-surface border-border focus:border-primary/50"
                             value={description}
                             onChange={e => setDescription(e.target.value)}
+                        />
+                    </div>
+
+                    {/* Date Input */}
+                    <div className="flex flex-col gap-2">
+                        <label className="text-xs text-muted uppercase tracking-wider font-semibold ml-1">When was this?</label>
+                        <input
+                            type="date"
+                            className="input-field bg-surface border-border focus:border-primary/50"
+                            value={date}
+                            onChange={e => setDate(e.target.value)}
                         />
                     </div>
                 </div>

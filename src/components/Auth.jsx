@@ -1,4 +1,4 @@
-import { ArrowRight, Lock, Plus, Users } from 'lucide-react';
+import { ArrowRight, Lock, MapPin, Plus, Users } from 'lucide-react';
 import { useState } from 'react';
 import splitBillIllustration from '../assets/split_bill_illustration_1769014044585.png';
 import { useAppStore } from '../store/AppStore';
@@ -6,34 +6,49 @@ import { useAppStore } from '../store/AppStore';
 const Auth = () => {
     const { state, actions } = useAppStore();
     const [view, setView] = useState('list'); // list, create, login
-    const [createData, setCreateData] = useState({ name: '', pin: '', creatorName: '' });
+    const [createData, setCreateData] = useState({ name: '', pin: '', creatorName: '', postcode: '' });
     const [loginData, setLoginData] = useState({ name: '', pin: '' });
     const [error, setError] = useState('');
-    const [groupIdInput, setGroupIdInput] = useState('');
+    const [postcodeInput, setPostcodeInput] = useState('');
 
     const handleCreate = (e) => {
         e.preventDefault();
-        if (createData.name && createData.pin.length === 4 && createData.creatorName) {
-            actions.createProfile(createData.name, createData.pin, createData.creatorName);
+        if (createData.name && createData.pin.length === 4 && createData.creatorName && createData.postcode) {
+            actions.createProfile(createData.name, createData.pin, createData.creatorName, createData.postcode);
         } else {
             setError('Please fill all fields. PIN must be 4 digits.');
         }
     };
 
-    const [loginStep, setLoginStep] = useState(1); // 1: Group ID, 2: Select Member
+    const [loginStep, setLoginStep] = useState(1); // 1: Postcode, 2: Select Group, 3: Select Member
+    const [matchedGroups, setMatchedGroups] = useState([]);
     const [fetchedGroup, setFetchedGroup] = useState(null);
-    const [selectedMemberId, setSelectedMemberId] = useState(''); // '' means new member
+    const [selectedMemberId, setSelectedMemberId] = useState('');
 
-    const handleFetchGroup = async (e) => {
+    const handlePostcodeLookup = async (e) => {
         e.preventDefault();
-        if (groupIdInput) {
-            const group = await actions.getGroupDetails(groupIdInput);
-            if (group) {
-                setFetchedGroup(group);
+        if (!postcodeInput.trim()) {
+            setError('Please enter a postcode');
+            return;
+        }
+        try {
+            const groups = await actions.lookupByPostcode(postcodeInput.trim());
+            if (groups && groups.length > 0) {
+                setMatchedGroups(groups);
                 setLoginStep(2);
                 setError('');
+            } else {
+                setError('No groups found for this postcode');
             }
+        } catch {
+            setError('Failed to search. Please try again.');
         }
+    };
+
+    const handleSelectGroup = (group) => {
+        setFetchedGroup(group);
+        setLoginStep(3);
+        setError('');
     };
 
     const handleLogin = (e) => {
@@ -90,6 +105,16 @@ const Auth = () => {
                             />
                         </div>
                         <div className="space-y-1.5">
+                            <label className="text-xs text-muted uppercase tracking-wider font-bold ml-1">Postcode</label>
+                            <input
+                                type="text"
+                                placeholder="e.g. SW1A 1AA"
+                                className="input-field uppercase"
+                                value={createData.postcode}
+                                onChange={e => setCreateData({ ...createData, postcode: e.target.value.toUpperCase() })}
+                            />
+                        </div>
+                        <div className="space-y-1.5">
                             <label className="text-xs text-muted uppercase tracking-wider font-bold ml-1">Group PIN</label>
                             <input
                                 type="tel"
@@ -116,26 +141,57 @@ const Auth = () => {
             <div className="flex items-center justify-center min-h-screen animate-fade-in p-4 w-full bg-white">
                 <div className="glass-panel p-6 w-full max-w-sm shadow-xl bg-surface/80 relative overflow-hidden">
                     <div className="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-accent to-primary"></div>
-                    {renderHeader('Join Group', loginStep === 1 ? 'Enter your Group ID' : `Joining: ${fetchedGroup?.name}`)}
+                    {renderHeader(
+                        'Join Group',
+                        loginStep === 1
+                            ? 'Enter your postcode to find groups'
+                            : loginStep === 2
+                            ? 'Select your group'
+                            : `Joining: ${fetchedGroup?.name}`
+                    )}
 
                     {loginStep === 1 ? (
-                        <form onSubmit={handleFetchGroup} className="flex flex-col gap-5 relative z-10">
+                        <form onSubmit={handlePostcodeLookup} className="flex flex-col gap-5 relative z-10">
                             <div className="space-y-1.5">
-                                <label className="text-xs text-muted uppercase tracking-wider font-bold ml-1">Group ID</label>
+                                <label className="text-xs text-muted uppercase tracking-wider font-bold ml-1">Postcode</label>
                                 <input
                                     type="text"
-                                    placeholder="Paste UUID here"
-                                    className="input-field font-mono text-sm"
-                                    value={groupIdInput}
-                                    onChange={e => setGroupIdInput(e.target.value)}
+                                    placeholder="e.g. SW1A 1AA"
+                                    className="input-field uppercase"
+                                    value={postcodeInput}
+                                    onChange={e => setPostcodeInput(e.target.value.toUpperCase())}
                                 />
                             </div>
                             {error && <p className="text-danger text-sm text-center bg-danger/10 p-3 rounded-xl border border-danger/20 font-medium">{error}</p>}
                             <div className="pt-2 flex flex-col gap-3">
-                                <button type="submit" className="btn-primary w-full shadow-lg hover:shadow-glow transition-all py-3.5 justify-center">Next</button>
+                                <button type="submit" className="btn-primary w-full shadow-lg hover:shadow-glow transition-all py-3.5 justify-center">Search</button>
                                 <button type="button" onClick={() => { setView('list'); setError(''); }} className="btn-secondary w-full py-3.5 justify-center">Back</button>
                             </div>
                         </form>
+                    ) : loginStep === 2 ? (
+                        <div className="flex flex-col gap-4 relative z-10">
+                            <div className="space-y-2 max-h-[300px] overflow-y-auto">
+                                {matchedGroups.map(group => (
+                                    <button
+                                        key={group.id}
+                                        onClick={() => handleSelectGroup(group)}
+                                        className="w-full text-left p-4 rounded-xl border-2 border-border hover:border-primary bg-white hover:bg-primary/5 transition-all flex items-center gap-3"
+                                    >
+                                        <div className="w-10 h-10 rounded-full bg-primary/10 flex items-center justify-center flex-shrink-0">
+                                            <Users size={18} className="text-primary" />
+                                        </div>
+                                        <div className="flex-1 min-w-0">
+                                            <p className="font-bold text-text truncate">{group.name}</p>
+                                            <p className="text-xs text-muted">{group.members?.length || 0} members</p>
+                                        </div>
+                                        <ArrowRight size={16} className="text-muted flex-shrink-0" />
+                                    </button>
+                                ))}
+                            </div>
+                            <div className="pt-2">
+                                <button type="button" onClick={() => { setLoginStep(1); setMatchedGroups([]); setError(''); }} className="btn-secondary w-full py-3.5 justify-center">Back</button>
+                            </div>
+                        </div>
                     ) : (
                         <form onSubmit={handleLogin} className="flex flex-col gap-5 relative z-10">
                             <div className="space-y-1.5">
@@ -185,7 +241,7 @@ const Auth = () => {
                                 <button type="submit" className="btn-primary w-full shadow-lg hover:shadow-glow transition-all py-3.5 justify-center">
                                     {selectedMemberId === 'new' ? 'Join Group' : 'Login'}
                                 </button>
-                                <button type="button" onClick={() => { setLoginStep(1); setLoginData({ name: '', pin: '' }); setError(''); }} className="btn-secondary w-full py-3.5 justify-center">Back</button>
+                                <button type="button" onClick={() => { setLoginStep(2); setLoginData({ name: '', pin: '' }); setError(''); }} className="btn-secondary w-full py-3.5 justify-center">Back</button>
                             </div>
                         </form>
                     )}
@@ -234,10 +290,10 @@ const Auth = () => {
                             className="group w-full bg-white border-[2px] border-primary text-primary rounded-[20px] p-4 pl-6 pr-5 flex items-center justify-between transition-all hover:bg-primary/5"
                         >
                             <div className="flex items-center gap-4">
-                                <Lock size={24} className="text-primary/90" />
+                                <MapPin size={24} className="text-primary/90" />
                                 <div className="flex flex-col items-start gap-0">
-                                    <span className="text-base font-bold leading-tight">Login</span>
-                                    <span className="text-xs font-medium text-primary/80">Enter an existing Group ID</span>
+                                    <span className="text-base font-bold leading-tight">Join Group</span>
+                                    <span className="text-xs font-medium text-primary/80">Find your group by postcode</span>
                                 </div>
                             </div>
                             <ArrowRight size={20} className="opacity-70 group-hover:opacity-100 group-hover:translate-x-1 transition-all" />

@@ -37,9 +37,12 @@ class GroupViewSet(viewsets.ModelViewSet):
                 f.write(traceback.format_exc())
             raise e
     
-    def _calculate_nets(self, group):
+    def _calculate_nets(self, group, month=None, year=None):
         members = group.members.all()
         receipts = group.receipts.all()
+        
+        if month and year:
+            receipts = receipts.filter(date__month=month, date__year=year)
         
         nets = {m.id: Decimal('0.00') for m in members}
         
@@ -61,14 +64,18 @@ class GroupViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['get'])
     def balances(self, request, pk=None):
         group = self.get_object()
-        nets = self._calculate_nets(group)
+        month = request.query_params.get('month')
+        year = request.query_params.get('year')
+        nets = self._calculate_nets(group, month, year)
         # Convert Decimals to float for JSON response
         return Response({str(k): float(v.quantize(Decimal('0.01'))) for k, v in nets.items()})
 
     @action(detail=True, methods=['get'])
     def settlements(self, request, pk=None):
         group = self.get_object()
-        nets = self._calculate_nets(group)
+        month = request.query_params.get('month')
+        year = request.query_params.get('year')
+        nets = self._calculate_nets(group, month, year)
         member_names = {m.id: m.name for m in group.members.all()}
 
         # 2. Separate into Debtors and Creditors
@@ -186,6 +193,50 @@ class GroupViewSet(viewsets.ModelViewSet):
     def get_by_public_id(self, request, public_id=None):
         group = get_object_or_404(Group, public_id=public_id)
         serializer = self.get_serializer(group)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'], url_path='by-postcode')
+    def lookup_by_postcode(self, request):
+        postcode = request.query_params.get('postcode', '').strip().upper()
+        if not postcode:
+            return Response({'error': 'Postcode is required'}, status=status.HTTP_400_BAD_REQUEST)
+        groups = Group.objects.filter(postcode__iexact=postcode)
+        serializer = self.get_serializer(groups, many=True)
+        return Response(serializer.data)
+
+    @action(detail=True, methods=['get'])
+    def available_months(self, request, pk=None):
+        group = self.get_object()
+        dates = group.receipts.dates('date', 'month', order='DESC')
+        months = [{'month': d.month, 'year': d.year} for d in dates]
+        return Response(months)
+
+    @action(detail=True, methods=['get'])
+    def history(self, request, pk=None):
+        group = self.get_object()
+        receipts = group.receipts.all()
+
+        month = request.query_params.get('month')
+        year = request.query_params.get('year')
+        if month and year:
+            receipts = receipts.filter(date__month=month, date__year=year)
+
+        search = request.query_params.get('search')
+        if search:
+            receipts = receipts.filter(description__icontains=search)
+
+        sort = request.query_params.get('sort', '-date')
+        if sort == 'date':
+            receipts = receipts.order_by('date', 'created_at')
+        elif sort == '-date':
+            receipts = receipts.order_by('-date', '-created_at')
+        elif sort == 'amount':
+            receipts = receipts.order_by('total', '-date')
+        elif sort == '-amount':
+            receipts = receipts.order_by('-total', '-date')
+
+        # Pagination could be added here if needed, but returning all for now
+        serializer = ReceiptSerializer(receipts, many=True)
         return Response(serializer.data)
 
 class MemberViewSet(viewsets.ModelViewSet):
