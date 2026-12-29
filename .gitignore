@@ -29,6 +29,7 @@ downloads/
 eggs/
 .eggs/
 lib/
+!src/lib/
 lib64/
 parts/
 sdist/
@@ -56,3 +57,7 @@ pnpm-debug.log*
 *.njsproj
 *.sln
 *.sw?
+
+# Local secrets
+backend/.secret_key
+backend/.vapid_key.pem

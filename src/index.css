@@ -7,6 +7,7 @@
 
   /* Glass Surface Colors */
   --color-surface: #ffffff;
+  --color-surface-hover: #F5F3FF;
   --color-surface-glass: rgba(255, 255, 255, 0.8);
   --color-surface-glass-heavy: rgba(255, 255, 255, 0.95);
 
@@ -22,7 +23,7 @@
 
   --color-text: #111827;
   /* Gray 900 */
-  --color-text-muted: #6B7280;
+  --color-text-muted: #636B78;
   /* Gray 500 */
 
   --color-border: #E5E7EB;
@@ -32,6 +33,19 @@
 
   --color-danger: #EF4444;
   --color-success: #10B981;
+  --color-caution: #F59E0B;
+
+  /* Text on a primary button, and text that means good, bad or careful */
+  --color-on-primary: #ffffff;
+  --color-good: #047857;
+  --color-bad: #B91C1C;
+  --color-warn: #92400E;
+  --color-warn-bg: #FFFBEB;
+  --color-warn-border: #FDE68A;
+
+  /* Inputs and secondary buttons */
+  --color-field: rgba(255, 255, 255, 0.6);
+  --color-field-focus: #ffffff;
 
   /* Typography */
   --font-main: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
@@ -61,9 +75,49 @@
   --shadow-glow-accent: 0 8px 24px var(--color-accent-glow);
 }
 
+[data-theme='dark'] {
+  color-scheme: dark;
+  --color-bg: #100D17;
+  --color-surface: #1B1725;
+  --color-surface-hover: #282235;
+  --color-surface-glass: rgba(27, 23, 37, 0.8);
+  --color-surface-glass-heavy: rgba(27, 23, 37, 0.95);
+  --color-primary: #A78BFA;
+  --color-primary-dim: #C4B5FD;
+  --color-primary-glow: rgba(124, 58, 237, 0.25);
+  --color-accent: #A78BFA;
+  --color-accent-glow: rgba(124, 58, 237, 0.3);
+  --color-text: #F3F1F8;
+  --color-text-muted: #A8A2B8;
+  --color-border: #3A3448;
+  --color-border-hover: #4D465E;
+  --color-separator: rgba(255, 255, 255, 0.1);
+  --color-danger: #F87171;
+  --color-success: #34D399;
+  --color-on-primary: #1B1033;
+  --color-good: #34D399;
+  --color-bad: #FCA5A5;
+  --color-warn: #FCD34D;
+  --color-warn-bg: #2B2110;
+  --color-warn-border: #5A4313;
+  --color-field: #231E30;
+  --color-field-focus: #231E30;
+  --shadow-glass: 0 8px 32px 0 rgba(0, 0, 0, 0.2);
+}
+
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+}
+
+button:not(:disabled),
+select {
+  cursor: pointer;
+}
+
+:focus-visible:not(input):not(select) {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 2px;
 }
 
 body {
@@ -91,6 +145,8 @@ body {
   flex-direction: column;
 }
 
+/* In the components layer so Tailwind utilities (py-3, pl-10...) can override them */
+@layer components {
 /* Glassmorphism Utilities */
 .glass-panel {
   background: var(--color-surface-glass);
@@ -121,8 +177,7 @@ body {
 
 @media (min-width: 768px) {
   .glass-panel-hover:hover {
-    background: rgba(255, 255, 255, 0.75);
-    border-color: rgba(255, 255, 255, 0.8);
+    border-color: var(--color-border-hover);
     transform: translateY(-2px);
     box-shadow: 0 14px 28px rgba(0, 0, 0, 0.06);
   }
@@ -139,7 +194,7 @@ body {
 /* iOS Style Buttons */
 .btn-primary {
   background: var(--color-primary);
-  color: #ffffff;
+  color: var(--color-on-primary);
   border: none;
   padding: 18px 24px;
   /* Taller touch targets */
@@ -158,17 +213,22 @@ body {
   gap: 8px;
 }
 
+.btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .btn-primary:active {
   transform: scale(0.96);
   opacity: 0.9;
 }
 
 .btn-secondary {
-  background: rgba(255, 255, 255, 0.5);
+  background: var(--color-field);
   backdrop-filter: blur(10px);
   color: var(--color-primary);
   /* Apple style link color */
-  border: 1px solid rgba(0, 0, 0, 0.05);
+  border: 1px solid var(--color-border);
   padding: 18px 24px;
   border-radius: var(--radius-md);
   font-weight: 600;
@@ -182,22 +242,21 @@ body {
 }
 
 .btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.8);
+  background: var(--color-surface-hover);
 }
 
 .btn-secondary:active {
   transform: scale(0.96);
-  background: rgba(0, 0, 0, 0.05);
+  background: var(--color-surface-hover);
 }
 
 /* Inputs - iOS TextField Style */
 .input-field {
   width: 100%;
-  background: rgba(255, 255, 255, 0.6);
+  background: var(--color-field);
   /* Slightly transprent */
   backdrop-filter: blur(10px);
-  border: 1px solid transparent;
-  /* No border usually, just bg */
+  border: 1px solid var(--color-border);
   color: var(--color-text);
   padding: 18px;
   border-radius: 16px;
@@ -209,14 +268,15 @@ body {
 }
 
 .input-field:focus {
-  background: #ffffff;
-  box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.1);
+  background: var(--color-field-focus);
+  box-shadow: 0 0 0 4px rgba(124, 58, 237, 0.15);
   border-color: var(--color-primary);
 }
 
 .input-field::placeholder {
   color: var(--color-text-muted);
   opacity: 0.6;
+}
 }
 
 /* Animations */
@@ -303,4 +363,14 @@ body {
 
 .animate-pulse-slow {
   animation: pulse-slow 8s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }

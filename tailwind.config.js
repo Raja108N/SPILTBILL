@@ -18,6 +18,13 @@ export default {
                 border: 'var(--color-border)',
                 danger: 'var(--color-danger)',
                 success: 'var(--color-success)',
+                caution: 'var(--color-caution)',
+                'on-primary': 'var(--color-on-primary)',
+                good: 'var(--color-good)',
+                bad: 'var(--color-bad)',
+                warn: 'var(--color-warn)',
+                'warn-bg': 'var(--color-warn-bg)',
+                'warn-border': 'var(--color-warn-border)',
             },
             borderRadius: {
                 md: 'var(--radius-md)',
