@@ -1,0 +1,5 @@
+Django>=4.2.30,<5
+djangorestframework>=3.15,<4
+django-cors-headers>=4.4,<5
+Pillow>=10
+pywebpush>=2,<3

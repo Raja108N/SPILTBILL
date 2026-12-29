@@ -1,70 +1,66 @@
-const CACHE_NAME = 'spiltbill-cache-v2';
-const urlsToCache = [
-    '/',
-    '/index.html',
-    '/favicon.png'
-];
+const CACHE_NAME = 'splitbill-cache-v4';
+const APP_SHELL = ['/', '/favicon.png', '/icon-192.png', '/manifest.json'];
 
-// Install SW
 self.addEventListener('install', (event) => {
-    // skipWaiting ensures the new SW takes over immediately
     self.skipWaiting();
+    event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
+});
+
+self.addEventListener('activate', (event) => {
     event.waitUntil(
-        caches.open(CACHE_NAME)
-            .then((cache) => {
-                console.log('Opened cache');
-                return cache.addAll(urlsToCache);
-            })
+        caches.keys()
+            .then((names) => Promise.all(names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))))
+            .then(() => self.clients.claim())
     );
 });
 
-// Listen for requests
+const save = (request, response) => {
+    if (response.ok && response.type === 'basic') {
+        const copy = response.clone();
+        caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+    }
+    return response;
+};
+
 self.addEventListener('fetch', (event) => {
-    // Network-First for HTML (navigation) requests to ensure fresh index.html
-    if (event.request.mode === 'navigate') {
-        event.respondWith(
-            fetch(event.request)
-                .then((response) => {
-                    // Update cache with new version
-                    if (response && response.status === 200 && response.type === 'basic') {
-                        const responseClone = response.clone();
-                        caches.open(CACHE_NAME).then((cache) => {
-                            cache.put(event.request, responseClone);
-                        });
-                    }
-                    return response;
-                })
-                .catch(() => {
-                    // Fallback to cache if offline
-                    return caches.match(event.request);
-                })
-        );
+    const { request } = event;
+    const url = new URL(request.url);
+
+    // Group data and receipts are private and change often, so they are never cached.
+    if (request.method !== 'GET' || url.origin !== self.location.origin
+        || /^\/(api|media)\//.test(url.pathname)) return;
+
+    if (request.mode === 'navigate') {
+        // Newest page when online, cached page when not.
+        event.respondWith(fetch(request).then((r) => save('/', r)).catch(() => caches.match('/')));
+    } else if (url.pathname.startsWith('/assets/')) {
+        // Built files have a hash in their name, so a cached copy is never out of date.
+        event.respondWith(caches.match(request).then((hit) => hit || fetch(request).then((r) => save(request, r))));
     } else {
-        // Cache-First for everything else (assets, images, scripts)
-        event.respondWith(
-            caches.match(event.request)
-                .then((response) => {
-                    if (response) {
-                        return response;
-                    }
-                    return fetch(event.request);
-                })
-        );
+        event.respondWith(fetch(request).then((r) => save(request, r)).catch(() => caches.match(request)));
     }
 });
 
-// Activate the SW
-self.addEventListener('activate', (event) => {
-    const cacheWhitelist = [];
-    cacheWhitelist.push(CACHE_NAME);
+self.addEventListener('push', (event) => {
+    let message = {};
+    try {
+        message = event.data.json();
+    } catch {
+        // Phones expect every push to show something.
+    }
+    event.waitUntil(self.registration.showNotification(message.title || 'SplitBill', {
+        body: message.body || 'Something changed in your group.',
+        icon: '/icon-192.png',
+        data: { url: message.url || '/' },
+    }));
+});
 
-    event.waitUntil(
-        caches.keys().then((cacheNames) => Promise.all(
-            cacheNames.map((cacheName) => {
-                if (!cacheWhitelist.includes(cacheName)) {
-                    return caches.delete(cacheName);
-                }
-            })
-        ))
-    );
+self.addEventListener('notificationclick', (event) => {
+    event.notification.close();
+    const { url } = event.notification.data;
+    event.waitUntil(self.clients.matchAll({ type: 'window' }).then((windows) => {
+        if (!windows.length) return self.clients.openWindow(url);
+        windows[0].postMessage({ url });
+        return windows[0].focus();
+    }));
 });

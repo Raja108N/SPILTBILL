@@ -1,253 +1,121 @@
-import imageCompression from 'browser-image-compression';
-import { ArrowRight, Camera, Check, Image as ImageIcon, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, X } from 'lucide-react';
+import { useState } from 'react';
+import { errorMessage, mediaUrl } from '../lib/api';
+import { money, todayISO } from '../lib/format';
+import { useImage } from '../lib/useImage';
 import { useAppStore } from '../store/AppStore';
+import { allDays, periodDays } from '../lib/days';
+import { BILL_METHODS, RULE_METHODS, billDays, billValues, ruleValues, splitAmounts, splitStatus, toSplitData } from '../lib/splits';
+import CategoryPicker from './CategoryPicker';
+import DayRange from './DayRange';
+import ImagePicker from './ImagePicker';
+import SplitEditor from './SplitEditor';
+import { ErrorBox } from './ui';
 
 const AddReceipt = ({ onBack, initialData = null }) => {
-    const { currentProfile, actions, currentMemberId } = useAppStore();
+    const { group, currentUser, actions } = useAppStore();
     const [step, setStep] = useState(1); // 1: Image/Total, 2: Payer/Split
     const [total, setTotal] = useState(initialData?.total || '');
     const [description, setDescription] = useState(initialData?.description || '');
-    const [date, setDate] = useState(initialData?.date || new Date().toISOString().split('T')[0]);
-    const [image, setImage] = useState(initialData?.image || null); // URL for preview
-    const [imageFile, setImageFile] = useState(null); // File object for upload
-    const [payerId, setPayerId] = useState(initialData?.payer_id || initialData?.payer || currentMemberId || currentProfile.members[0]?.id);
-    const [selectedMembers, setSelectedMembers] = useState(
-        initialData?.splits ? initialData.splits.map(s => s.member) : currentProfile.members.map(m => m.id)
-    );
-    const [isCompressing, setIsCompressing] = useState(false);
+    const [date, setDate] = useState(initialData?.date || todayISO());
+    const photo = useImage(mediaUrl(initialData?.image));
+    const { image, imageFile, isCompressing } = photo;
+    const [payerId, setPayerId] = useState(initialData?.payer || currentUser.id);
+    const [category, setCategory] = useState(initialData?.category ?? null);
+    // An existing bill opens with its saved split, which can differ from today's group rule.
+    const [split, setSplit] = useState(() => (initialData ? {
+        isCustom: initialData.is_custom_split,
+        method: initialData.split_method,
+        values: billValues(group.members, initialData.splits),
+    } : { isCustom: false }));
+    const [period, setPeriod] = useState(() => (initialData?.period_start ? {
+        start: initialData.period_start,
+        end: initialData.period_end,
+        days: billDays(initialData.splits),
+    } : null));
+    const [isSplitChanged, setIsSplitChanged] = useState(!initialData);
+    const [isSaving, setIsSaving] = useState(false);
+    const [error, setError] = useState('');
 
-    // Camera State
-    const [isCameraOpen, setIsCameraOpen] = useState(false);
-    const videoRef = useRef(null);
-    const canvasRef = useRef(null);
-    const streamRef = useRef(null);
+    const isTotalValid = parseFloat(total) >= 0.01;
+    // Follows the bill's date, so it only includes people who were there.
+    const shown = split.isCustom || !isSplitChanged ? split : {
+        isCustom: false,
+        method: group.split_method,
+        values: ruleValues(group.members, period ? null : date),
+    };
+    const days = period && allDays(group.members, period);
+    const amounts = splitAmounts(total, shown.method, shown.values, days);
+    const isPeriodValid = !period || (periodDays(period.start, period.end) > 0
+        && Object.values(days).every(n => Number.isInteger(n) && n >= 0 && n <= periodDays(period.start, period.end)));
+    const isSomeonePaying = Object.values(amounts).some(a => a > 0);
+    const isSplitValid = isPeriodValid && isSomeonePaying
+        && (!shown.isCustom || splitStatus(shown.method, shown.values, total).ok);
 
-    useEffect(() => {
-        return () => {
-            stopCamera();
+    const changeSplit = (next) => {
+        setSplit(next);
+        setIsSplitChanged(true);
+    };
+    const changePeriod = (next) => {
+        setPeriod(next);
+        setIsSplitChanged(true);
+    };
+
+    const save = async (request, done) => {
+        setError('');
+        setIsSaving(true);
+        try {
+            await request();
+            actions.notify(done);
+            onBack();
+        } catch (e) {
+            setError(errorMessage(e));
+            setIsSaving(false);
+        }
+    };
+
+    const handleSubmit = () => {
+        const sentPeriod = period && { ...period, days };
+        const receipt = {
+            total: parseFloat(total).toFixed(2),
+            payer: payerId,
+            split: isSplitChanged
+                ? (shown.isCustom ? toSplitData(shown.method, shown.values, sentPeriod) : { method: 'group', ...(period && { period: sentPeriod }) })
+                : null,
+            description: description.trim(),
+            date,
+            category,
+            imageFile,
+            removeImage: Boolean(initialData?.image) && !image,
         };
-    }, []);
-
-    const stopCamera = () => {
-        if (streamRef.current) {
-            streamRef.current.getTracks().forEach(track => track.stop());
-            streamRef.current = null;
-        }
-        setIsCameraOpen(false);
+        if (initialData) save(() => actions.updateReceipt(initialData.id, receipt), 'Expense updated');
+        else save(() => actions.addReceipt(receipt), 'Expense added');
     };
-
-    // Effect to attach stream to video element when it becomes available
-    useEffect(() => {
-        if (isCameraOpen && videoRef.current && streamRef.current) {
-            videoRef.current.srcObject = streamRef.current;
-        }
-    }, [isCameraOpen]);
-
-    const startCamera = async () => {
-        try {
-            // Try environment facing camera first (phones)
-            try {
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: { facingMode: "environment" }
-                });
-                streamRef.current = stream;
-                setIsCameraOpen(true);
-            } catch (envError) {
-                console.warn("Environment camera not found, trying fallback...", envError);
-                // Fallback to any available camera (laptops/desktops)
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: true
-                });
-                streamRef.current = stream;
-                setIsCameraOpen(true);
-            }
-        } catch (err) {
-            console.error("Camera error:", err);
-            setIsCameraOpen(false);
-            alert("Could not access camera. Please ensure you have granted camera permissions and are using HTTPS or localhost.");
-        }
-    };
-
-    const handleCompressAndSet = async (file) => {
-        setIsCompressing(true);
-        // Immediate feedback: Show and use original file while compressing
-        const tempUrl = URL.createObjectURL(file);
-        setImage(tempUrl);
-        setImageFile(file);
-
-        try {
-            const options = {
-                maxSizeMB: 0.5,
-                maxWidthOrHeight: 1600,
-                useWebWorker: true,
-                fileType: "image/jpeg",
-                initialQuality: 0.8
-            };
-            const compressedFile = await imageCompression(file, options);
-
-            // Swap to compressed version
-            URL.revokeObjectURL(tempUrl);
-            setImage(URL.createObjectURL(compressedFile));
-            setImageFile(compressedFile);
-        } catch (error) {
-            console.error("Compression error:", error);
-            // Already set to original file, so just stay there
-        } finally {
-            setIsCompressing(false);
-        }
-    };
-
-    const handleImageUpload = (e) => {
-        const file = e.target.files[0];
-        if (file) {
-            handleCompressAndSet(file);
-        }
-    };
-
-    const capturePhoto = () => {
-        if (videoRef.current && canvasRef.current) {
-            const video = videoRef.current;
-            const canvas = canvasRef.current;
-
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
-
-            const ctx = canvas.getContext('2d');
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
-
-            canvas.toBlob((blob) => {
-                if (blob) {
-                    const file = new File([blob], "camera_capture.jpg", { type: "image/jpeg" });
-                    handleCompressAndSet(file);
-                    stopCamera();
-                }
-            }, 'image/jpeg', 0.9);
-        }
-    };
-
-    const toggleMember = (id) => {
-        if (selectedMembers.includes(id)) {
-            setSelectedMembers(selectedMembers.filter(m => m !== id));
-        } else {
-            setSelectedMembers([...selectedMembers, id]);
-        }
-    };
-
-    const handleSubmit = (e) => {
-        e.preventDefault();
-        if (!total || parseFloat(total) <= 0) return;
-        if (selectedMembers.length === 0) return;
-
-        if (initialData) {
-            actions.updateReceipt(initialData.id, parseFloat(total), payerId, selectedMembers, imageFile, description, date);
-        } else {
-            actions.addReceipt(parseFloat(total), payerId, selectedMembers, imageFile, description, date);
-        }
-        onBack();
-    };
-
-    if (isCameraOpen) {
-        return (
-            <div className="fixed inset-0 z-50 bg-black flex flex-col animate-fade-in">
-                {/* Hidden Canvas for Capture */}
-                <canvas ref={canvasRef} className="hidden" />
-
-                <div className="relative flex-1 bg-black flex items-center justify-center overflow-hidden">
-                    <video
-                        ref={videoRef}
-                        autoPlay
-                        playsInline
-                        className="absolute inset-0 w-full h-full object-cover"
-                    />
-
-                    {/* Overlay Guides */}
-                    <div className="absolute inset-8 border-2 border-white/20 rounded-xl pointer-events-none">
-                        <div className="absolute top-0 left-0 w-8 h-8 border-t-4 border-l-4 border-primary rounded-tl-xl" />
-                        <div className="absolute top-0 right-0 w-8 h-8 border-t-4 border-r-4 border-primary rounded-tr-xl" />
-                        <div className="absolute bottom-0 left-0 w-8 h-8 border-b-4 border-l-4 border-primary rounded-bl-xl" />
-                        <div className="absolute bottom-0 right-0 w-8 h-8 border-b-4 border-r-4 border-primary rounded-br-xl" />
-                    </div>
-                </div>
-
-                <div className="h-32 bg-black/80 backdrop-blur-md flex items-center justify-around px-8 pb-4">
-                    <button
-                        onClick={stopCamera}
-                        className="p-4 rounded-full bg-surface/20 text-white hover:bg-surface/40 transition-colors"
-                    >
-                        <X size={24} />
-                    </button>
-
-                    <button
-                        onClick={capturePhoto}
-                        className="w-20 h-20 rounded-full border-4 border-white flex items-center justify-center active:scale-95 transition-transform"
-                    >
-                        <div className="w-16 h-16 bg-white rounded-full" />
-                    </button>
-
-                    <div className="w-12" /> {/* Spacer for balance */}
-                </div>
-            </div>
-        );
-    }
 
     if (step === 1) {
         return (
-            <div className="flex flex-col h-full animate-fade-in pb-4 md:pb-0">
+            <form onSubmit={e => { e.preventDefault(); if (isTotalValid && date) setStep(2); }} className="flex flex-col h-[100dvh] animate-fade-in p-4 md:p-6 w-full max-w-2xl mx-auto">
                 <div className="flex items-center justify-between mb-6">
-                    <h2 className="font-bold text-2xl text-gradient">New Expense</h2>
-                    <button onClick={onBack} className="p-2 hover:bg-surface-hover rounded-full transition-colors text-muted"><X /></button>
+                    <h2 className="font-bold text-2xl text-gradient">{initialData ? 'Edit Expense' : 'New Expense'}</h2>
+                    <button type="button" onClick={onBack} aria-label="Close" className="p-2 hover:bg-surface-hover rounded-full transition-colors text-muted"><X /></button>
                 </div>
 
                 <div className="flex-1 flex flex-col gap-6 overflow-y-auto no-scrollbar">
-                    {/* Image Upload Split View */}
-                    <div className="h-48 border border-dashed border-border rounded-2xl flex flex-col items-center justify-center bg-surface relative overflow-hidden transition-all">
-                        {image ? (
-                            <>
-                                <img src={image} alt="Receipt" className="absolute inset-0 w-full h-full object-cover" />
-                                <div className="absolute inset-0 bg-black/20" />
-                                <button
-                                    onClick={(e) => { e.preventDefault(); setImage(null); setImageFile(null); }}
-                                    className="absolute top-2 right-2 p-2 bg-black/50 text-white rounded-full hover:bg-danger transition-colors z-10 backdrop-blur-sm"
-                                >
-                                    <X size={16} />
-                                </button>
-                            </>
-                        ) : (
-                            <div className="flex w-full h-full divide-x divide-border">
-                                <label className="flex-1 flex flex-col items-center justify-center hover:bg-surface-hover cursor-pointer group active:bg-primary/5 transition-colors" onClick={(e) => {
-                                    e.preventDefault();
-                                    startCamera();
-                                }}>
-                                    <div className="p-3.5 bg-primary/10 rounded-full mb-3 group-hover:scale-110 transition-transform shadow-sm">
-                                        <Camera size={26} className="text-primary" />
-                                    </div>
-                                    <span className="text-xs font-bold text-muted uppercase tracking-wider group-hover:text-primary transition-colors">Camera</span>
-                                </label>
-                                <label className="flex-1 flex flex-col items-center justify-center hover:bg-surface-hover cursor-pointer group active:bg-accent/5 transition-colors">
-                                    <div className="p-3.5 bg-accent/10 rounded-full mb-3 group-hover:scale-110 transition-transform shadow-sm">
-                                        <ImageIcon size={26} className="text-accent" />
-                                    </div>
-                                    <span className="text-xs font-bold text-muted uppercase tracking-wider group-hover:text-accent transition-colors">{isCompressing ? 'Processing...' : 'Gallery / Files'}</span>
-                                    <input
-                                        type="file"
-                                        accept="image/*"
-                                        className="hidden"
-                                        onChange={handleImageUpload}
-                                    />
-                                </label>
-                            </div>
-                        )}
-                    </div>
+                    <ImagePicker picked={photo} alt="Receipt" />
 
                     {/* Total Input */}
                     <div className="flex flex-col gap-2">
-                        <label className="text-xs text-muted uppercase tracking-wider font-semibold ml-1">Total Amount</label>
+                        <label htmlFor="expense-total" className="text-xs text-muted uppercase tracking-wider font-semibold ml-1">Total Amount</label>
                         <div className="relative group">
                             <span className="absolute left-4 top-1/2 -translate-y-1/2 text-2xl font-bold text-primary">£</span>
                             <input
+                                id="expense-total"
                                 type="number"
                                 inputMode="decimal"
+                                step="0.01"
+                                min="0.01"
+                                max="99999999"
+                                required
                                 placeholder="0.00"
                                 className="w-full bg-surface border border-border rounded-2xl p-4 pl-10 text-4xl font-bold outline-none focus:border-primary focus:shadow-glow transition-all text-text placeholder-muted/30"
                                 value={total}
@@ -259,22 +127,29 @@ const AddReceipt = ({ onBack, initialData = null }) => {
 
                     {/* Description Input */}
                     <div className="flex flex-col gap-2">
-                        <label className="text-xs text-muted uppercase tracking-wider font-semibold ml-1">Description</label>
+                        <label htmlFor="expense-description" className="text-xs text-muted uppercase tracking-wider font-semibold ml-1">Description</label>
                         <input
+                            id="expense-description"
                             type="text"
                             placeholder="What is this for?"
+                            maxLength={255}
                             className="input-field bg-surface border-border focus:border-primary/50"
                             value={description}
                             onChange={e => setDescription(e.target.value)}
                         />
                     </div>
 
+                    <CategoryPicker value={category} onChange={setCategory} />
+
                     {/* Date Input */}
                     <div className="flex flex-col gap-2">
-                        <label className="text-xs text-muted uppercase tracking-wider font-semibold ml-1">When was this?</label>
+                        <label htmlFor="expense-date" className="text-xs text-muted uppercase tracking-wider font-semibold ml-1">When was this?</label>
                         <input
+                            id="expense-date"
                             type="date"
                             className="input-field bg-surface border-border focus:border-primary/50"
+                            max={todayISO()}
+                            required
                             value={date}
                             onChange={e => setDate(e.target.value)}
                         />
@@ -282,18 +157,18 @@ const AddReceipt = ({ onBack, initialData = null }) => {
                 </div>
 
                 <button
-                    onClick={() => total && setStep(2)}
-                    disabled={!total}
+                    type="submit"
+                    disabled={!isTotalValid || !date}
                     className="btn-primary w-full flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed mt-6 py-4 text-lg shadow-lg"
                 >
                     Next <ArrowRight size={20} />
                 </button>
-            </div>
+            </form>
         );
     }
 
     return (
-        <div className="flex flex-col h-full animate-fade-in pb-4 md:pb-0">
+        <div className="flex flex-col h-[100dvh] animate-fade-in p-4 md:p-6 w-full max-w-2xl mx-auto">
             <div className="flex items-center justify-between mb-6">
                 <button onClick={() => setStep(1)} className="text-muted hover:text-text transition-colors flex items-center gap-1 font-medium">
                     <ArrowRight size={16} className="rotate-180" /> Back
@@ -305,14 +180,15 @@ const AddReceipt = ({ onBack, initialData = null }) => {
             <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar space-y-8">
                 {/* Payer Selection */}
                 <section>
-                    <label className="text-xs text-muted uppercase tracking-wider font-semibold mb-3 block ml-1">Who paid?</label>
+                    <h3 className="text-xs text-muted uppercase tracking-wider font-semibold mb-3 ml-1">Who paid?</h3>
                     <div className="flex flex-wrap gap-2">
-                        {currentProfile.members.map(member => (
+                        {group.members.map(member => (
                             <button
                                 key={member.id}
                                 onClick={() => setPayerId(member.id)}
+                                aria-pressed={payerId === member.id}
                                 className={`px-4 py-2 rounded-full border transition-all text-sm font-semibold transform active:scale-95 ${payerId === member.id
-                                    ? 'bg-primary text-white border-primary shadow-glow'
+                                    ? 'bg-primary text-on-primary border-primary shadow-glow'
                                     : 'bg-surface border-border text-muted hover:border-primary/30'
                                     }`}
                             >
@@ -324,34 +200,56 @@ const AddReceipt = ({ onBack, initialData = null }) => {
 
                 {/* Split Selection */}
                 <section>
-                    <label className="text-xs text-muted uppercase tracking-wider font-semibold mb-3 block ml-1">Split with whom?</label>
-                    <div className="grid gap-2">
-                        {currentProfile.members.map(member => {
-                            const isSelected = selectedMembers.includes(member.id);
-                            return (
-                                <button
-                                    key={member.id}
-                                    onClick={() => toggleMember(member.id)}
-                                    className={`p-4 rounded-xl border flex items-center justify-between transition-all active:scale-98 ${isSelected
-                                        ? 'bg-primary/10 border-primary text-primary font-semibold shadow-sm'
-                                        : 'bg-surface border-border text-muted opacity-80 hover:opacity-100'
-                                        }`}
-                                >
-                                    <span className="font-medium text-lg">{member.name}</span>
-                                    {isSelected && <div className="bg-primary text-white rounded-full p-0.5"><Check size={14} strokeWidth={3} /></div>}
-                                </button>
-                            );
-                        })}
+                    <h3 className="text-xs text-muted uppercase tracking-wider font-semibold mb-3 ml-1">How is it split?</h3>
+                    <div className="flex gap-2 mb-3">
+                        {[
+                            ['Group rule', false, { isCustom: false }],
+                            ['Custom', true, { ...shown, isCustom: true }],
+                        ].map(([label, isCustom, next]) => (
+                            <button
+                                key={label}
+                                type="button"
+                                aria-pressed={shown.isCustom === isCustom}
+                                onClick={() => changeSplit(next)}
+                                className={`px-4 py-2 rounded-full border text-sm font-semibold ${shown.isCustom === isCustom ? 'bg-primary text-on-primary border-primary' : 'bg-surface border-border text-muted'}`}
+                            >
+                                {label}
+                            </button>
+                        ))}
                     </div>
+                    {shown.isCustom ? (
+                        <SplitEditor
+                            members={group.members}
+                            methods={period ? RULE_METHODS : BILL_METHODS}
+                            method={shown.method}
+                            values={shown.values}
+                            days={days}
+                            total={total}
+                            onChange={(method, values) => changeSplit({ isCustom: true, method, values })}
+                        />
+                    ) : (
+                        <ul className="rounded-xl border border-border bg-surface divide-y divide-border">
+                            {group.members.map(member => (
+                                <li key={member.id} className="flex justify-between gap-3 px-4 py-3">
+                                    <span className="font-medium truncate">{member.name}</span>
+                                    <span className="font-mono font-semibold">{money(amounts[member.id] || 0)}</span>
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    {!shown.isCustom && !isSomeonePaying && <p className="text-sm text-bad mt-2 ml-1">Nobody in the group rule was there then. Choose Custom instead.</p>}
                 </section>
+
+                <DayRange period={period} date={date} isExact={shown.method === 'exact'} onChange={changePeriod} />
             </div>
 
+            <ErrorBox>{error}</ErrorBox>
             <button
                 onClick={handleSubmit}
-                disabled={selectedMembers.length === 0}
+                disabled={!isSplitValid || isSaving || isCompressing}
                 className="btn-primary w-full mt-6 py-4 text-lg shadow-lg"
             >
-                Add Expense
+                {isCompressing ? 'Processing image...' : isSaving ? 'Saving...' : initialData ? 'Save Changes' : 'Add Expense'}
             </button>
         </div>
     );
