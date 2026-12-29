@@ -4,13 +4,13 @@
 
 [[redirects]]
   from = "/api/*"
-  to = "http://87.106.96.173/api/:splat"
+  to = "https://spiltbill-api.hamrotyari.com/api/:splat"
   status = 200
   force = true
 
 [[redirects]]
   from = "/media/*"
-  to = "http://87.106.96.173/media/:splat"
+  to = "https://spiltbill-api.hamrotyari.com/media/:splat"
   status = 200
   force = true
 
